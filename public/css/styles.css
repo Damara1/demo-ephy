@@ -343,6 +343,43 @@ th { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; colo
 .stack { display: grid; gap: 1rem; }
 .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
+.doc-link { display: inline-block; margin: 0 0.35rem 0.35rem 0; vertical-align: middle; }
+.doc-thumb {
+  width: 46px;
+  height: 46px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 6px rgba(18, 32, 26, 0.12);
+  transition: transform 0.15s ease;
+}
+.doc-thumb:hover { transform: scale(1.06); }
+.doc-file { font-size: 0.9rem; }
+
+.doc-preview {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-top: 0.5rem;
+}
+.doc-preview img {
+  width: 88px;
+  height: 88px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 12px rgba(18, 32, 26, 0.14);
+}
+.doc-preview .doc-preview-file {
+  display: flex;
+  align-items: center;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 252, 245, 0.9);
+  font-size: 0.9rem;
+}
+
 .map-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

@@ -197,11 +197,36 @@
           <div class="form-row"><label>Rejected Votes</label><input id="rejectedVotes" type="number" min="0" value="0" required /></div>
           <h3 style="font-family:var(--font-display);margin:.4rem 0 0">Candidates</h3>
           ${candidates}
-          <div class="form-row"><label>Upload Result Sheet (JPEG/PNG/PDF)</label><input id="documents" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" multiple /></div>
+          <div class="form-row">
+            <label>Upload Picture of Result Sheet (JPEG/PNG/WebP or PDF)</label>
+            <input id="documents" type="file" accept="image/*,.pdf" multiple />
+            <div class="muted" style="margin-top:.3rem">Take or attach up to 3 clear pictures of the signed result sheet (max 8&nbsp;MB each).</div>
+            <div id="docPreview" class="doc-preview"></div>
+          </div>
           <div id="gpsHint" class="muted">GPS will be requested on submit.</div>
           <button class="btn btn-primary" type="submit">Submit Result</button>
         </form>
       `;
+
+      const docInput = document.getElementById('documents');
+      const docPreview = document.getElementById('docPreview');
+      docInput.addEventListener('change', () => {
+        docPreview.innerHTML = '';
+        [...(docInput.files || [])].forEach((f) => {
+          if (f.type.startsWith('image/')) {
+            const img = document.createElement('img');
+            img.src = URL.createObjectURL(f);
+            img.alt = f.name;
+            img.onload = () => URL.revokeObjectURL(img.src);
+            docPreview.appendChild(img);
+          } else {
+            const div = document.createElement('div');
+            div.className = 'doc-preview-file';
+            div.textContent = `📄 ${f.name}`;
+            docPreview.appendChild(div);
+          }
+        });
+      });
 
       document.getElementById('resultForm').onsubmit = async (e) => {
         e.preventDefault();
@@ -248,18 +273,19 @@
       root.innerHTML = `
         <div class="panel table-wrap">
           <table>
-            <thead><tr><th>Election</th><th>PU</th><th>Status</th><th>Location</th><th>Submitted</th><th>Version</th></tr></thead>
+            <thead><tr><th>Election</th><th>PU</th><th>Result Sheet</th><th>Status</th><th>Location</th><th>Submitted</th><th>Version</th></tr></thead>
             <tbody>
               ${results.map((r) => `
                 <tr>
                   <td>${r.election?.title || ''}</td>
                   <td>${r.pollingUnit?.code || ''}</td>
+                  <td>${UI.documentLinks(r.documents)}</td>
                   <td>${UI.statusBadge(r.status)}</td>
                   <td>${UI.locationBadge(r.locationStatus)}</td>
                   <td>${UI.formatDate(r.submittedAt)}</td>
                   <td>v${r.version}</td>
                 </tr>
-              `).join('') || '<tr><td colspan="6">No submissions yet.</td></tr>'}
+              `).join('') || '<tr><td colspan="7">No submissions yet.</td></tr>'}
             </tbody>
           </table>
         </div>
