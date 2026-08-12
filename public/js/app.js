@@ -112,6 +112,21 @@ function formatDate(value) {
   return new Date(value).toLocaleString();
 }
 
+function documentLinks(documents) {
+  if (!documents || !documents.length) return '<span class="muted">—</span>';
+  return documents
+    .map((d) => {
+      const url = `/uploads/${d.filename}`;
+      const name = d.originalName || 'Result sheet';
+      const isImage = (d.mimeType || '').startsWith('image/');
+      if (isImage) {
+        return `<a href="${url}" target="_blank" rel="noopener" title="${name}" class="doc-link"><img src="${url}" alt="${name}" class="doc-thumb" /></a>`;
+      }
+      return `<a href="${url}" target="_blank" rel="noopener" class="doc-link doc-file" title="${name}">📄 ${name}</a>`;
+    })
+    .join('');
+}
+
 async function captureGps() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
@@ -134,4 +149,4 @@ async function captureGps() {
 
 window.API = API;
 window.Auth = Auth;
-window.UI = { el, statusBadge, locationBadge, showAlert, formatDate, captureGps };
+window.UI = { el, statusBadge, locationBadge, showAlert, formatDate, captureGps, documentLinks };

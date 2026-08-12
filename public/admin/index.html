@@ -401,13 +401,14 @@
       root.innerHTML = `
         <div class="panel table-wrap">
           <table>
-            <thead><tr><th>Election</th><th>PU</th><th>Agent</th><th>Status</th><th>Location</th><th>Submitted</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Election</th><th>PU</th><th>Agent</th><th>Result Sheet</th><th>Status</th><th>Location</th><th>Submitted</th><th>Actions</th></tr></thead>
             <tbody>
               ${results.map((r) => `
                 <tr data-id="${r._id}">
                   <td>${r.election?.title || ''}</td>
                   <td>${r.pollingUnit?.code}</td>
                   <td>${r.agent?.fullName || ''}</td>
+                  <td>${UI.documentLinks(r.documents)}</td>
                   <td>${UI.statusBadge(r.status)}</td>
                   <td>${UI.locationBadge(r.locationStatus)}</td>
                   <td>${UI.formatDate(r.submittedAt)}</td>
