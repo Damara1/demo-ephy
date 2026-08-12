@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Supervisor Portal — BallotWatch</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/supervisor/">Ballot<span style="color:var(--gold-soft)">Watch</span></a>
+      <nav>
+        <a href="#" class="nav-link active" data-view="dashboard">Dashboard</a>
+        <a href="#" class="nav-link" data-view="results">Review Results</a>
+        <a href="#" class="nav-link" data-view="agents">Monitor Agents</a>
+        <a href="#" class="nav-link" data-view="missing">Missing Submissions</a>
+        <a href="#" class="nav-link" data-view="collation">Area Results</a>
+        <a href="#" id="logoutBtn">Logout</a>
+      </nav>
+    </aside>
+    <main class="main">
+      <div class="topbar">
+        <div>
+          <h1 id="pageTitle">Supervisor Dashboard</h1>
+          <div class="muted" id="welcomeLine"></div>
+        </div>
+      </div>
+      <div id="alert"></div>
+      <div id="view"></div>
+    </main>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script>
+    let dash = null;
+    document.getElementById('logoutBtn').onclick = (e) => { e.preventDefault(); Auth.logout(); };
+    document.querySelectorAll('.nav-link').forEach((a) => {
+      a.onclick = (e) => {
+        e.preventDefault();
+        document.querySelectorAll('.nav-link').forEach((x) => x.classList.remove('active'));
+        a.classList.add('active');
+        render(a.dataset.view);
+      };
+    });
+
+    async function init() {
+      const auth = await Auth.requireRole(['supervisor', 'super_admin']);
+      if (!auth) return;
+      document.getElementById('welcomeLine').textContent = auth.user.fullName;
+      dash = await API.get('/supervisor/dashboard');
+      render('dashboard');
+    }
+
+    function render(view) {
+      const titles = {
+        dashboard: 'Supervisor Dashboard',
+        results: 'Review Results',
+        agents: 'Monitor Agents',
+        missing: 'Missing Submissions',
+        collation: 'Area Results',
+      };
+      document.getElementById('pageTitle').textContent = titles[view];
+      const root = document.getElementById('view');
+      if (view === 'dashboard') return renderDash(root);
+      if (view === 'results') return renderResults(root);
+      if (view === 'agents') return renderAgents(root);
+      if (view === 'missing') return renderMissing(root);
+      if (view === 'collation') return renderCollation(root);
+    }
+
+    function renderDash(root) {
+      const c = dash.counts;
+      root.innerHTML = `
+        <div class="stats">
+          <div class="stat"><div class="label">Total Polling Units</div><div class="value">${c.totalPollingUnits}</div></div>
+          <div class="stat"><div class="label">Agents Assigned</div><div class="value">${c.agentsAssigned}</div></div>
+          <div class="stat"><div class="label">Results Submitted</div><div class="value">${c.resultsSubmitted}</div></div>
+          <div class="stat"><div class="label">Results Pending</div><div class="value">${c.resultsPending}</div></div>
+          <div class="stat"><div class="label">Results Approved</div><div class="value">${c.resultsApproved}</div></div>
+          <div class="stat"><div class="label">Results Rejected</div><div class="value">${c.resultsRejected}</div></div>
+          <div class="stat"><div class="label">Location Verified</div><div class="value">${c.locationVerified}</div></div>
+          <div class="stat"><div class="label">Location Alerts</div><div class="value">${c.locationAlerts}</div></div>
+        </div>
+        <div class="panel table-wrap">
+          <table>
+            <thead><tr><th>Polling Unit</th><th>Agent</th><th>Result</th><th>Location</th><th>Status</th></tr></thead>
+            <tbody>
+              ${dash.rows.map((r) => `
+                <tr>
+                  <td>${r.pollingUnit.code}</td>
+                  <td>${r.agent?.fullName || '—'}</td>
+                  <td>${r.resultLabel}</td>
+                  <td>${UI.locationBadge(r.locationLabel)}</td>
+                  <td>${UI.statusBadge(r.statusLabel)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    async function renderResults(root) {
+      const { results } = await API.get('/supervisor/results');
+      root.innerHTML = `
+        <div class="panel table-wrap">
+          <table>
+            <thead><tr><th>PU</th><th>Agent</th><th>Votes Cast</th><th>Location</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${results.map((r) => `
+                <tr data-id="${r._id}">
+                  <td>${r.pollingUnit?.code}<div class="muted">${r.pollingUnit?.name}</div></td>
+                  <td>${r.agent?.fullName || ''}</td>
+                  <td>${r.totalVotesCast}</td>
+                  <td>${UI.locationBadge(r.locationStatus)}</td>
+                  <td>${UI.statusBadge(r.status)}</td>
+                  <td class="actions">
+                    ${r.status === 'pending' || r.status === 'correction_requested' ? `
+                      <button class="btn btn-primary btn-sm" data-act="approve">Approve</button>
+                      <button class="btn btn-danger btn-sm" data-act="reject">Reject</button>
+                      <button class="btn btn-secondary btn-sm" data-act="request_correction">Request correction</button>
+                    ` : '—'}
+                  </td>
+                </tr>
+              `).join('') || '<tr><td colspan="6">No results in your area.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
+      root.querySelectorAll('button[data-act]').forEach((btn) => {
+        btn.onclick = async () => {
+          const id = btn.closest('tr').dataset.id;
+          const action = btn.dataset.act;
+          const comments = prompt(action === 'approve' ? 'Optional comment' : 'Reason / instructions') || '';
+          try {
+            await API.post(`/supervisor/results/${id}/verify`, { action, comments });
+            UI.showAlert(document.getElementById('alert'), `Result marked as ${action}`, 'success');
+            dash = await API.get('/supervisor/dashboard');
+            renderResults(root);
+          } catch (err) {
+            UI.showAlert(document.getElementById('alert'), err.message, 'error');
+          }
+        };
+      });
+    }
+
+    async function renderAgents(root) {
+      const { agents } = await API.get('/supervisor/agents');
+      root.innerHTML = `
+        <div class="panel table-wrap">
+          <table>
+            <thead><tr><th>Agent</th><th>Polling Unit</th><th>GPS Status</th><th>Distance</th><th>Last Capture</th></tr></thead>
+            <tbody>
+              ${agents.map((a) => `
+                <tr>
+                  <td>${a.fullName}<div class="muted">${a.email}</div></td>
+                  <td>${a.assignedPollingUnit?.code || '—'}</td>
+                  <td>${a.gps ? UI.locationBadge(a.gps.status) : UI.locationBadge('missing')}</td>
+                  <td>${a.gps?.distanceFromPuMeters ?? '—'} m</td>
+                  <td>${UI.formatDate(a.gps?.createdAt)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    async function renderMissing(root) {
+      const { missing } = await API.get('/supervisor/missing');
+      root.innerHTML = `
+        <div class="panel table-wrap">
+          <table>
+            <thead><tr><th>Polling Unit</th><th>Agent</th><th>Status</th></tr></thead>
+            <tbody>
+              ${missing.map((m) => `
+                <tr>
+                  <td>${m.pollingUnit.code} — ${m.pollingUnit.name}</td>
+                  <td>${m.agent?.fullName || 'Unassigned'}</td>
+                  <td>${UI.statusBadge('pending')} Missing</td>
+                </tr>
+              `).join('') || '<tr><td colspan="3">All assigned units have submissions.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    async function renderCollation(root) {
+      if (!dash.election) {
+        root.innerHTML = '<div class="panel">No active election.</div>';
+        return;
+      }
+      const data = await API.get(`/supervisor/collation/${dash.election._id}`);
+      root.innerHTML = `
+        <div class="panel">
+          <h3 style="font-family:var(--font-display);margin-top:0">Approved system totals</h3>
+          <p class="muted">Only approved/verified results are included.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Candidate</th><th>Party</th><th>Votes</th></tr></thead>
+              <tbody>
+                ${data.total.candidates.map((c) => `
+                  <tr><td>${c.candidateName}</td><td>${c.party}</td><td><strong>${c.votes}</strong></td></tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    init();
+  </script>
+</body>
+</html>

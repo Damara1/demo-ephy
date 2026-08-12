@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Admin Portal — BallotWatch</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/admin/">Ballot<span style="color:var(--gold-soft)">Watch</span></a>
+      <nav>
+        <a href="#" class="nav-link active" data-view="dashboard">Dashboard</a>
+        <a href="#" class="nav-link" data-view="elections">Elections</a>
+        <a href="#" class="nav-link" data-view="geography">Geography</a>
+        <a href="#" class="nav-link" data-view="users">Users & Agents</a>
+        <a href="#" class="nav-link" data-view="results">Results</a>
+        <a href="#" class="nav-link" data-view="alerts">Location Alerts</a>
+        <a href="#" class="nav-link" data-view="collation">Collation</a>
+        <a href="#" class="nav-link" data-view="audit">Audit Logs</a>
+        <a href="#" class="nav-link" data-view="settings">Settings</a>
+        <a href="#" id="logoutBtn">Logout</a>
+      </nav>
+    </aside>
+    <main class="main">
+      <div class="topbar">
+        <div>
+          <h1 id="pageTitle">Admin Dashboard</h1>
+          <div class="muted" id="welcomeLine"></div>
+        </div>
+      </div>
+      <div id="alert"></div>
+      <div id="view"></div>
+    </main>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script>
+    let dash = null;
+    document.getElementById('logoutBtn').onclick = (e) => { e.preventDefault(); Auth.logout(); };
+    document.querySelectorAll('.nav-link').forEach((a) => {
+      a.onclick = (e) => {
+        e.preventDefault();
+        document.querySelectorAll('.nav-link').forEach((x) => x.classList.remove('active'));
+        a.classList.add('active');
+        render(a.dataset.view);
+      };
+    });
+
+    async function init() {
+      const auth = await Auth.requireRole(['super_admin']);
+      if (!auth) return;
+      document.getElementById('welcomeLine').textContent = auth.user.fullName;
+      dash = await API.get('/admin/dashboard');
+      render('dashboard');
+    }
+
+    function render(view) {
+      const titles = {
+        dashboard: 'Admin Dashboard',
+        elections: 'Manage Elections',
+        geography: 'Geographic Structure',
+        users: 'Users, Agents & Supervisors',
+        results: 'All Submitted Results',
+        alerts: 'Location Monitoring',
+        collation: 'Automatic Collation',
+        audit: 'Audit Logs',
+        settings: 'System Settings',
+      };
+      document.getElementById('pageTitle').textContent = titles[view];
+      const root = document.getElementById('view');
+      const map = {
+        dashboard: renderDash,
+        elections: renderElections,
+        geography: renderGeography,
+        users: renderUsers,
+        results: renderResults,
+        alerts: renderAlerts,
+        collation: renderCollation,
+        audit: renderAudit,
+        settings: renderSettings,
+      };
+      map[view](root);
+    }
+
+    function renderDash(root) {
+      const c = dash.counts;
+      root.innerHTML = `
+        <div class="stats">
+          <div class="stat"><div class="label">States</div><div class="value">${c.states}</div></div>
+          <div class="stat"><div class="label">LGAs</div><div class="value">${c.lgas}</div></div>
+          <div class="stat"><div class="label">Wards</div><div class="value">${c.wards}</div></div>
+          <div class="stat"><div class="label">Polling Units</div><div class="value">${c.pollingUnits}</div></div>
+          <div class="stat"><div class="label">Agents</div><div class="value">${c.agents}</div></div>
+          <div class="stat"><div class="label">Supervisors</div><div class="value">${c.supervisors}</div></div>
+          <div class="stat"><div class="label">Results Submitted</div><div class="value">${c.resultsSubmitted}</div></div>
+          <div class="stat"><div class="label">Results Approved</div><div class="value">${c.resultsApproved}</div></div>
+          <div class="stat"><div class="label">Results Pending</div><div class="value">${c.resultsPending}</div></div>
+          <div class="stat"><div class="label">Results Rejected</div><div class="value">${c.resultsRejected}</div></div>
+          <div class="stat"><div class="label">Location Alerts</div><div class="value">${c.locationAlerts}</div></div>
+        </div>
+      `;
+    }
+
+    async function renderElections(root) {
+      const { elections } = await API.get('/admin/elections');
+      root.innerHTML = `
+        <div class="stack">
+          <form id="electionForm" class="panel form-grid">
+            <h3 style="font-family:var(--font-display);margin:0">Create election</h3>
+            <div class="form-row two">
+              <div class="form-row"><label>Title</label><input name="title" required /></div>
+              <div class="form-row"><label>Date</label><input name="electionDate" type="date" required /></div>
+            </div>
+            <div class="form-row two">
+              <div class="form-row">
+                <label>Type</label>
+                <select name="electionType">
+                  <option value="presidential">Presidential</option>
+                  <option value="gubernatorial">Gubernatorial</option>
+                  <option value="senatorial">Senatorial</option>
+                  <option value="house">House</option>
+                  <option value="local">Local</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>Status</label>
+                <select name="status">
+                  <option value="draft">Draft</option>
+                  <option value="active" selected>Active</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <label>Candidates (name|party per line)</label>
+              <textarea name="candidatesText" placeholder="Ada Okonkwo|PUP&#10;Chinedu Bello|NDA" required></textarea>
+            </div>
+            <label><input type="checkbox" name="publicResultsEnabled" /> Enable public results</label>
+            <button class="btn btn-primary" type="submit">Create election</button>
+          </form>
+          <div class="panel table-wrap">
+            <table>
+              <thead><tr><th>Title</th><th>Type</th><th>Date</th><th>Status</th><th>Candidates</th><th></th></tr></thead>
+              <tbody>
+                ${elections.map((e) => `
+                  <tr>
+                    <td>${e.title}</td>
+                    <td>${e.electionType}</td>
+                    <td>${new Date(e.electionDate).toLocaleDateString()}</td>
+                    <td>${UI.statusBadge(e.status)}</td>
+                    <td>${e.candidates.length}</td>
+                    <td>
+                      ${e.status !== 'active' ? `<button class="btn btn-secondary btn-sm" data-activate="${e._id}">Activate</button>` : ''}
+                      ${e.status === 'active' ? `<button class="btn btn-ghost btn-sm" data-close="${e._id}">Close</button>` : ''}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('electionForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const candidates = String(fd.get('candidatesText'))
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((line, i) => {
+            const [name, party] = line.split('|').map((s) => s.trim());
+            return { name, party: party || 'IND', order: i + 1 };
+          });
+        try {
+          await API.post('/admin/elections', {
+            title: fd.get('title'),
+            electionDate: fd.get('electionDate'),
+            electionType: fd.get('electionType'),
+            status: fd.get('status'),
+            publicResultsEnabled: fd.get('publicResultsEnabled') === 'on',
+            candidates,
+          });
+          UI.showAlert(document.getElementById('alert'), 'Election created', 'success');
+          renderElections(root);
+        } catch (err) {
+          UI.showAlert(document.getElementById('alert'), err.message, 'error');
+        }
+      };
+
+      root.querySelectorAll('[data-activate]').forEach((btn) => {
+        btn.onclick = async () => {
+          await API.put(`/admin/elections/${btn.dataset.activate}`, { status: 'active' });
+          renderElections(root);
+        };
+      });
+      root.querySelectorAll('[data-close]').forEach((btn) => {
+        btn.onclick = async () => {
+          await API.put(`/admin/elections/${btn.dataset.close}`, { status: 'closed' });
+          renderElections(root);
+        };
+      });
+    }
+
+    async function renderGeography(root) {
+      const { tree } = await API.get('/geo/tree');
+      root.innerHTML = `
+        <div class="stack">
+          <form id="geoForm" class="panel form-grid">
+            <h3 style="font-family:var(--font-display);margin:0">Add geography</h3>
+            <div class="tabs" id="geoTabs">
+              <button type="button" class="active" data-mode="state">State</button>
+              <button type="button" data-mode="lga">LGA</button>
+              <button type="button" data-mode="ward">Ward</button>
+              <button type="button" data-mode="pu">Polling Unit</button>
+            </div>
+            <div id="geoFields"></div>
+            <button class="btn btn-primary" type="submit">Save</button>
+          </form>
+          <div class="panel">
+            ${tree.map((s) => `
+              <details open>
+                <summary><strong>${s.name}</strong> (${s.code})</summary>
+                ${(s.lgas || []).map((l) => `
+                  <div style="margin-left:1rem">
+                    <details>
+                      <summary>${l.name} (${l.code})</summary>
+                      ${(l.wards || []).map((w) => `
+                        <div style="margin-left:1rem">
+                          <strong>${w.name}</strong>
+                          <ul>${(w.pollingUnits || []).map((p) => `<li>${p.code} — ${p.name}</li>`).join('')}</ul>
+                        </div>
+                      `).join('')}
+                    </details>
+                  </div>
+                `).join('')}
+              </details>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      let mode = 'state';
+      const fields = document.getElementById('geoFields');
+      const setFields = () => {
+        if (mode === 'state') {
+          fields.innerHTML = `
+            <div class="form-row two">
+              <div class="form-row"><label>Name</label><input name="name" required /></div>
+              <div class="form-row"><label>Code</label><input name="code" required /></div>
+            </div>`;
+        } else if (mode === 'lga') {
+          fields.innerHTML = `
+            <div class="form-row"><label>State ID</label><input name="stateId" list="stateList" required placeholder="Paste state _id" /></div>
+            <datalist id="stateList">${tree.map((s) => `<option value="${s._id}">${s.name}</option>`).join('')}</datalist>
+            <div class="form-row two">
+              <div class="form-row"><label>Name</label><input name="name" required /></div>
+              <div class="form-row"><label>Code</label><input name="code" required /></div>
+            </div>`;
+        } else if (mode === 'ward') {
+          const lgas = tree.flatMap((s) => s.lgas || []);
+          fields.innerHTML = `
+            <div class="form-row"><label>LGA</label>
+              <select name="lgaId">${lgas.map((l) => `<option value="${l._id}">${l.name}</option>`).join('')}</select>
+            </div>
+            <div class="form-row two">
+              <div class="form-row"><label>Name</label><input name="name" required /></div>
+              <div class="form-row"><label>Code</label><input name="code" required /></div>
+            </div>`;
+        } else {
+          const wards = tree.flatMap((s) => (s.lgas || []).flatMap((l) => l.wards || []));
+          fields.innerHTML = `
+            <div class="form-row"><label>Ward</label>
+              <select name="wardId">${wards.map((w) => `<option value="${w._id}">${w.name}</option>`).join('')}</select>
+            </div>
+            <div class="form-row two">
+              <div class="form-row"><label>Name</label><input name="name" required /></div>
+              <div class="form-row"><label>Code</label><input name="code" required /></div>
+            </div>
+            <div class="form-row two">
+              <div class="form-row"><label>Latitude</label><input name="latitude" type="number" step="any" /></div>
+              <div class="form-row"><label>Longitude</label><input name="longitude" type="number" step="any" /></div>
+            </div>`;
+        }
+      };
+      setFields();
+      document.querySelectorAll('#geoTabs button').forEach((btn) => {
+        btn.onclick = () => {
+          document.querySelectorAll('#geoTabs button').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          mode = btn.dataset.mode;
+          setFields();
+        };
+      });
+      document.getElementById('geoForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = Object.fromEntries(new FormData(e.target).entries());
+        try {
+          if (mode === 'state') await API.post('/geo/states', fd);
+          if (mode === 'lga') await API.post('/geo/lgas', fd);
+          if (mode === 'ward') await API.post('/geo/wards', fd);
+          if (mode === 'pu') await API.post('/geo/polling-units', {
+            ...fd,
+            latitude: fd.latitude ? Number(fd.latitude) : undefined,
+            longitude: fd.longitude ? Number(fd.longitude) : undefined,
+          });
+          UI.showAlert(document.getElementById('alert'), 'Saved', 'success');
+          renderGeography(root);
+        } catch (err) {
+          UI.showAlert(document.getElementById('alert'), err.message, 'error');
+        }
+      };
+    }
+
+    async function renderUsers(root) {
+      const [{ users }, { tree }] = await Promise.all([
+        API.get('/admin/users'),
+        API.get('/geo/tree'),
+      ]);
+      const units = tree.flatMap((s) => (s.lgas || []).flatMap((l) => (l.wards || []).flatMap((w) => w.pollingUnits || [])));
+      const lgas = tree.flatMap((s) => s.lgas || []);
+      root.innerHTML = `
+        <div class="stack">
+          <form id="userForm" class="panel form-grid">
+            <h3 style="font-family:var(--font-display);margin:0">Register user</h3>
+            <div class="form-row two">
+              <div class="form-row"><label>Full name</label><input name="fullName" required /></div>
+              <div class="form-row"><label>Email</label><input name="email" type="email" required /></div>
+            </div>
+            <div class="form-row two">
+              <div class="form-row"><label>Password</label><input name="password" type="password" minlength="8" required /></div>
+              <div class="form-row">
+                <label>Role</label>
+                <select name="role">
+                  <option value="agent">Agent</option>
+                  <option value="supervisor">Supervisor</option>
+                  <option value="viewer">Viewer</option>
+                  <option value="super_admin">Super Admin</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <label>Assign polling unit (agents)</label>
+              <select name="assignedPollingUnit">
+                <option value="">—</option>
+                ${units.map((u) => `<option value="${u._id}">${u.code} — ${u.name}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Assign LGA (supervisors)</label>
+              <select name="assignedLga">
+                <option value="">—</option>
+                ${lgas.map((l) => `<option value="${l._id}">${l.name}</option>`).join('')}
+              </select>
+            </div>
+            <button class="btn btn-primary" type="submit">Create user</button>
+          </form>
+          <div class="panel table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Assignment</th><th>Active</th></tr></thead>
+              <tbody>
+                ${users.map((u) => `
+                  <tr>
+                    <td>${u.fullName}</td>
+                    <td>${u.email}</td>
+                    <td>${u.role}</td>
+                    <td>${u.assignedPollingUnit?.code || u.assignedLgas?.[0]?.name || '—'}</td>
+                    <td>${u.isActive ? 'Yes' : 'No'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      document.getElementById('userForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = Object.fromEntries(new FormData(e.target).entries());
+        const payload = {
+          fullName: fd.fullName,
+          email: fd.email,
+          password: fd.password,
+          role: fd.role,
+        };
+        if (fd.assignedPollingUnit) payload.assignedPollingUnit = fd.assignedPollingUnit;
+        if (fd.assignedLga) payload.assignedLgas = [fd.assignedLga];
+        try {
+          await API.post('/admin/users', payload);
+          UI.showAlert(document.getElementById('alert'), 'User created', 'success');
+          renderUsers(root);
+        } catch (err) {
+          UI.showAlert(document.getElementById('alert'), err.message, 'error');
+        }
+      };
+    }
+
+    async function renderResults(root) {
+      const { results } = await API.get('/admin/results');
+      root.innerHTML = `
+        <div class="panel table-wrap">
+          <table>
+            <thead><tr><th>Election</th><th>PU</th><th>Agent</th><th>Status</th><th>Location</th><th>Submitted</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${results.map((r) => `
+                <tr data-id="${r._id}">
+                  <td>${r.election?.title || ''}</td>
+                  <td>${r.pollingUnit?.code}</td>
+                  <td>${r.agent?.fullName || ''}</td>
+                  <td>${UI.statusBadge(r.status)}</td>
+                  <td>${UI.locationBadge(r.locationStatus)}</td>
+                  <td>${UI.formatDate(r.submittedAt)}</td>
+                  <td class="actions">
+                    ${r.status === 'pending' ? `
+                      <button class="btn btn-primary btn-sm" data-act="approve">Approve</button>
+                      <button class="btn btn-danger btn-sm" data-act="reject">Reject</button>
+                    ` : '—'}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+      root.querySelectorAll('button[data-act]').forEach((btn) => {
+        btn.onclick = async () => {
+          const id = btn.closest('tr').dataset.id;
+          try {
+            await API.post(`/admin/results/${id}/verify`, {
+              action: btn.dataset.act,
+              comments: prompt('Comment') || '',
+            });
+            renderResults(root);
+          } catch (err) {
+            UI.showAlert(document.getElementById('alert'), err.message, 'error');
+          }
+        };
+      });
+    }
+
+    async function renderAlerts(root) {
+      const { alerts, logs } = await API.get('/admin/location-alerts');
+      root.innerHTML = `
+        <div class="stack">
+          <div class="panel table-wrap">
+            <h3 style="font-family:var(--font-display);margin-top:0">Flagged submissions</h3>
+            <table>
+              <thead><tr><th>Agent</th><th>PU</th><th>Distance</th><th>Submitted</th></tr></thead>
+              <tbody>
+                ${alerts.map((a) => `
+                  <tr>
+                    <td>${a.agent?.fullName || ''}</td>
+                    <td>${a.pollingUnit?.code}</td>
+                    <td>${a.distanceFromPuMeters ?? '—'} m</td>
+                    <td>${UI.formatDate(a.submittedAt)}</td>
+                  </tr>
+                `).join('') || '<tr><td colspan="4">No alerts</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+          <div class="panel table-wrap">
+            <h3 style="font-family:var(--font-display);margin-top:0">Location logs</h3>
+            <table>
+              <thead><tr><th>Agent</th><th>Event</th><th>Status</th><th>When</th></tr></thead>
+              <tbody>
+                ${logs.map((l) => `
+                  <tr>
+                    <td>${l.agent?.fullName || ''}</td>
+                    <td>${l.eventType}</td>
+                    <td>${UI.locationBadge(l.status)}</td>
+                    <td>${UI.formatDate(l.createdAt)}</td>
+                  </tr>
+                `).join('') || '<tr><td colspan="4">No logs</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    async function renderCollation(root) {
+      const election = dash.elections?.[0];
+      if (!election) {
+        root.innerHTML = '<div class="panel">Create an election first.</div>';
+        return;
+      }
+      const data = await API.get(`/admin/collation/${election._id}`);
+      root.innerHTML = `
+        <div class="panel stack">
+          <h3 style="font-family:var(--font-display);margin:0">${election.title} — Final system total</h3>
+          <p class="muted">Approved results only · ${data.total.approvedCount} polling units</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Candidate</th><th>Party</th><th>Votes</th></tr></thead>
+              <tbody>
+                ${data.total.candidates.sort((a,b)=>b.votes-a.votes).map((c) => `
+                  <tr><td>${c.candidateName}</td><td>${c.party}</td><td><strong>${c.votes.toLocaleString()}</strong></td></tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+          ${(data.states || []).map((s) => `
+            <details>
+              <summary><strong>${s.state.name}</strong> — ${s.totalVotesCast} votes</summary>
+              <ul>${s.candidates.map((c) => `<li>${c.candidateName}: ${c.votes}</li>`).join('')}</ul>
+            </details>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    async function renderAudit(root) {
+      const { logs } = await API.get('/admin/audit-logs');
+      root.innerHTML = `
+        <div class="panel table-wrap">
+          <table>
+            <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th><th>IP</th></tr></thead>
+            <tbody>
+              ${logs.map((l) => `
+                <tr>
+                  <td>${UI.formatDate(l.createdAt)}</td>
+                  <td>${l.actorName || '—'} <span class="muted">${l.actorRole || ''}</span></td>
+                  <td>${l.action}</td>
+                  <td>${l.entityType || ''} ${l.entityId || ''}</td>
+                  <td>${l.ipAddress || ''}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    async function renderSettings(root) {
+      const { settings } = await API.get('/admin/settings');
+      root.innerHTML = `
+        <form id="settingsForm" class="panel form-grid">
+          <div class="form-row"><label>GPS max distance (meters)</label>
+            <input name="gpsMaxDistanceMeters" type="number" value="${settings.gpsMaxDistanceMeters}" /></div>
+          <div class="form-row"><label>Session timeout (minutes)</label>
+            <input name="sessionTimeoutMinutes" type="number" value="${settings.sessionTimeoutMinutes}" /></div>
+          <label><input type="checkbox" name="publicResultsEnabled" ${settings.publicResultsEnabled ? 'checked' : ''}/> Public results enabled</label>
+          <button class="btn btn-primary" type="submit">Save settings</button>
+        </form>
+      `;
+      document.getElementById('settingsForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        await API.put('/admin/settings', {
+          gpsMaxDistanceMeters: Number(fd.get('gpsMaxDistanceMeters')),
+          sessionTimeoutMinutes: Number(fd.get('sessionTimeoutMinutes')),
+          publicResultsEnabled: fd.get('publicResultsEnabled') === 'on',
+        });
+        UI.showAlert(document.getElementById('alert'), 'Settings saved', 'success');
+      };
+    }
+
+    init();
+  </script>
+</body>
+</html>

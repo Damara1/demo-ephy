@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Login — BallotWatch</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="/">Ballot<span>Watch</span></a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/about.html">About</a>
+        <a class="btn btn-primary btn-sm" href="/login.html">Login</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="login-shell">
+    <div class="panel login-panel">
+      <h1>Portal login</h1>
+      <p class="hint">Sign in with your assigned role credentials.</p>
+      <div id="alert"></div>
+      <form id="loginForm" class="form-grid">
+        <div class="form-row">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" required autocomplete="username" />
+        </div>
+        <div class="form-row">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" required autocomplete="current-password" />
+        </div>
+        <button class="btn btn-primary" type="submit">Sign in</button>
+      </form>
+      <p class="muted" style="margin-top:1.2rem;font-size:0.9rem">
+        Demo: admin@election.local / Admin@12345
+      </p>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script>
+    (async () => {
+      const me = await Auth.me();
+      if (me?.user) window.location.href = Auth.homeForRole(me.user.role);
+    })();
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const alertBox = document.getElementById('alert');
+      try {
+        const email = document.getElementById('email').value.trim();
+        const password = document.getElementById('password').value;
+        const data = await API.post('/auth/login', { email, password });
+        localStorage.setItem('election_token', data.token);
+        window.location.href = data.redirect;
+      } catch (err) {
+        UI.showAlert(alertBox, err.message, 'error');
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Contact — BallotWatch</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="/">Ballot<span>Watch</span></a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/about.html">About</a>
+        <a href="/results.html">Public Results</a>
+        <a href="/contact.html">Contact</a>
+        <a class="btn btn-primary btn-sm" href="/login.html">Login</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="section">
+    <div class="container" style="max-width:640px">
+      <h2>Contact</h2>
+      <p class="lede">Questions about deployment, observer access, or election setup.</p>
+      <div id="alert"></div>
+      <form id="contactForm" class="panel form-grid">
+        <div class="form-row">
+          <label for="name">Name</label>
+          <input id="name" required />
+        </div>
+        <div class="form-row">
+          <label for="email">Email</label>
+          <input id="email" type="email" required />
+        </div>
+        <div class="form-row">
+          <label for="message">Message</label>
+          <textarea id="message" required minlength="10"></textarea>
+        </div>
+        <button class="btn btn-primary" type="submit">Send message</button>
+      </form>
+    </div>
+  </section>
+
+  <script src="/js/app.js"></script>
+  <script>
+    document.getElementById('contactForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const data = await API.post('/public/contact', {
+          name: document.getElementById('name').value,
+          email: document.getElementById('email').value,
+          message: document.getElementById('message').value,
+        });
+        UI.showAlert(document.getElementById('alert'), data.message, 'success');
+        e.target.reset();
+      } catch (err) {
+        UI.showAlert(document.getElementById('alert'), err.message, 'error');
+      }
+    });
+  </script>
+</body>
+</html>

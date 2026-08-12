@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Observer Portal — BallotWatch</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/viewer/">Ballot<span style="color:var(--gold-soft)">Watch</span></a>
+      <nav>
+        <a href="#" class="nav-link active" data-view="dashboard">Dashboard</a>
+        <a href="#" class="nav-link" data-view="results">Approved Results</a>
+        <a href="#" class="nav-link" data-view="stats">Statistics</a>
+        <a href="#" class="nav-link" data-view="map">Map</a>
+        <a href="#" class="nav-link" data-view="reports">Reports</a>
+        <a href="#" id="logoutBtn">Logout</a>
+      </nav>
+    </aside>
+    <main class="main">
+      <div class="topbar">
+        <div>
+          <h1 id="pageTitle">Observer Dashboard</h1>
+          <div class="muted" id="welcomeLine"></div>
+        </div>
+      </div>
+      <div id="alert"></div>
+      <div id="view"></div>
+    </main>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script>
+    let dash = null;
+    document.getElementById('logoutBtn').onclick = (e) => { e.preventDefault(); Auth.logout(); };
+    document.querySelectorAll('.nav-link').forEach((a) => {
+      a.onclick = (e) => {
+        e.preventDefault();
+        document.querySelectorAll('.nav-link').forEach((x) => x.classList.remove('active'));
+        a.classList.add('active');
+        render(a.dataset.view);
+      };
+    });
+
+    async function init() {
+      const auth = await Auth.requireRole(['viewer', 'supervisor', 'super_admin']);
+      if (!auth) return;
+      document.getElementById('welcomeLine').textContent = `${auth.user.fullName} · read-only`;
+      dash = await API.get('/viewer/dashboard');
+      render('dashboard');
+    }
+
+    function render(view) {
+      const titles = {
+        dashboard: 'Observer Dashboard',
+        results: 'Approved Results',
+        stats: 'Statistics',
+        map: 'Results Map',
+        reports: 'Reports',
+      };
+      document.getElementById('pageTitle').textContent = titles[view];
+      const root = document.getElementById('view');
+      if (view === 'dashboard') return renderDash(root);
+      if (view === 'results') return renderResults(root);
+      if (view === 'stats') return renderStats(root);
+      if (view === 'map') return renderMap(root);
+      if (view === 'reports') return renderReports(root);
+    }
+
+    function renderDash(root) {
+      const c = dash.counts;
+      root.innerHTML = `
+        <div class="stats">
+          <div class="stat"><div class="label">States</div><div class="value">${c.states}</div></div>
+          <div class="stat"><div class="label">LGAs</div><div class="value">${c.lgas}</div></div>
+          <div class="stat"><div class="label">Wards</div><div class="value">${c.wards}</div></div>
+          <div class="stat"><div class="label">Polling Units</div><div class="value">${c.pollingUnits}</div></div>
+          <div class="stat"><div class="label">Approved</div><div class="value">${c.approved}</div></div>
+          <div class="stat"><div class="label">Pending review</div><div class="value">${c.pending}</div></div>
+        </div>
+        <div class="panel">
+          <h3 style="font-family:var(--font-display);margin-top:0">${dash.election?.title || 'No election'}</h3>
+          <p class="muted">Observers can view approved results only and cannot modify any figures.</p>
+          ${dash.totals ? `
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Candidate</th><th>Party</th><th>Approved Votes</th></tr></thead>
+                <tbody>
+                  ${dash.totals.candidates.sort((a,b)=>b.votes-a.votes).map((c) => `
+                    <tr><td>${c.candidateName}</td><td>${c.party}</td><td><strong>${c.votes.toLocaleString()}</strong></td></tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    async function renderResults(root) {
+      const electionId = dash.election?._id;
+      if (!electionId) {
+        root.innerHTML = '<div class="panel">No election available.</div>';
+        return;
+      }
+      const { results } = await API.get(`/viewer/results?electionId=${electionId}`);
+      root.innerHTML = `
+        <div class="panel table-wrap">
+          <table>
+            <thead><tr><th>State</th><th>LGA</th><th>Ward</th><th>PU</th><th>Votes Cast</th><th>Leading</th></tr></thead>
+            <tbody>
+              ${results.map((r) => {
+                const lead = [...r.candidateVotes].sort((a,b)=>b.votes-a.votes)[0];
+                return `
+                  <tr>
+                    <td>${r.state?.name || ''}</td>
+                    <td>${r.lga?.name || ''}</td>
+                    <td>${r.ward?.name || ''}</td>
+                    <td>${r.pollingUnit?.code}</td>
+                    <td>${r.totalVotesCast}</td>
+                    <td>${lead ? `${lead.candidateName} (${lead.votes})` : '—'}</td>
+                  </tr>`;
+              }).join('') || '<tr><td colspan="6">No approved results yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    async function renderStats(root) {
+      if (!dash.election) {
+        root.innerHTML = '<div class="panel">No election.</div>';
+        return;
+      }
+      const data = await API.get(`/viewer/collation/${dash.election._id}`);
+      root.innerHTML = `
+        <div class="panel">
+          <h3 style="font-family:var(--font-display);margin-top:0">Collation statistics</h3>
+          <p>Accredited voters: <strong>${data.total.accreditedVoters.toLocaleString()}</strong></p>
+          <p>Total votes cast: <strong>${data.total.totalVotesCast.toLocaleString()}</strong></p>
+          <p>Rejected votes: <strong>${data.total.rejectedVotes.toLocaleString()}</strong></p>
+          <p>Approved PUs: <strong>${data.total.approvedCount}</strong></p>
+        </div>
+      `;
+    }
+
+    async function renderMap(root) {
+      if (!dash.election) {
+        root.innerHTML = '<div class="panel">No election.</div>';
+        return;
+      }
+      const { points } = await API.get(`/viewer/map/${dash.election._id}`);
+      root.innerHTML = `
+        <div class="panel">
+          <p class="muted">Polling-unit map points from approved results (coordinates stored on each PU).</p>
+          <div class="map-grid">
+            ${points.map((p) => `
+              <div class="map-point">
+                <strong>${p.code} — ${p.name}</strong>
+                <div class="muted">${p.state || ''}</div>
+                <div>${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}</div>
+                <div>Votes: ${p.totalVotesCast}</div>
+              </div>
+            `).join('') || '<p>No mapped approved results.</p>'}
+          </div>
+        </div>
+      `;
+    }
+
+    async function renderReports(root) {
+      if (!dash.election) {
+        root.innerHTML = '<div class="panel">No election.</div>';
+        return;
+      }
+      const data = await API.get(`/viewer/collation/${dash.election._id}`);
+      root.innerHTML = `
+        <div class="panel stack">
+          <h3 style="font-family:var(--font-display);margin:0">State report</h3>
+          ${(data.states || []).map((s) => `
+            <div>
+              <strong>${s.state.name}</strong>
+              <div class="muted">${s.approvedCount} approved PUs · ${s.totalVotesCast} votes</div>
+              <ul>${s.candidates.map((c) => `<li>${c.candidateName}: ${c.votes}</li>`).join('')}</ul>
+            </div>
+          `).join('') || '<p>No state totals yet.</p>'}
+        </div>
+      `;
+    }
+
+    init();
+  </script>
+</body>
+</html>
