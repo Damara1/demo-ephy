@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Public Results — BallotWatch</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="/">Ballot<span>Watch</span></a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/about.html">About</a>
+        <a href="/results.html">Public Results</a>
+        <a href="/contact.html">Contact</a>
+        <a class="btn btn-primary btn-sm" href="/login.html">Login</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="section">
+    <div class="container">
+      <h2>Public results</h2>
+      <p class="lede">Approved and verified tallies only. Draft or pending submissions are never shown here.</p>
+      <div id="alert"></div>
+      <div id="content" class="stack"></div>
+    </div>
+  </section>
+
+  <script src="/js/app.js"></script>
+  <script>
+    async function load() {
+      const alertBox = document.getElementById('alert');
+      const content = document.getElementById('content');
+      try {
+        const { enabled, elections } = await API.get('/public/elections');
+        if (!enabled || !elections.length) {
+          content.innerHTML = '<div class="panel">Public results are currently unavailable.</div>';
+          return;
+        }
+        const election = elections[0];
+        const data = await API.get(`/public/results/${election.id || election._id}`);
+        const candidates = data.totals.candidates
+          .sort((a, b) => b.votes - a.votes)
+          .map((c) => `
+            <tr>
+              <td>${c.candidateName}</td>
+              <td>${c.party}</td>
+              <td><strong>${c.votes.toLocaleString()}</strong></td>
+            </tr>
+          `).join('');
+
+        content.innerHTML = `
+          <div class="panel">
+            <h3 style="font-family:var(--font-display);margin:0 0 .4rem">${data.election.title}</h3>
+            <p class="muted">Approved polling units: ${data.approvedCount} · Total votes cast: ${data.totals.totalVotesCast.toLocaleString()}</p>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Candidate</th><th>Party</th><th>Votes</th></tr></thead>
+                <tbody>${candidates}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        UI.showAlert(alertBox, err.message, 'error');
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Portal — BallotWatch</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/agent/">Ballot<span style="color:var(--gold-soft)">Watch</span></a>
+      <nav>
+        <a href="#dashboard" class="nav-link active" data-view="dashboard">Dashboard</a>
+        <a href="#profile" class="nav-link" data-view="profile">My Profile</a>
+        <a href="#assignment" class="nav-link" data-view="assignment">My Assignment</a>
+        <a href="#location" class="nav-link" data-view="location">Capture Location</a>
+        <a href="#submit" class="nav-link" data-view="submit">Submit Result</a>
+        <a href="#submissions" class="nav-link" data-view="submissions">My Submissions</a>
+        <a href="#corrections" class="nav-link" data-view="corrections">Corrections</a>
+        <a href="#" id="logoutBtn">Logout</a>
+      </nav>
+    </aside>
+    <main class="main">
+      <div class="topbar">
+        <div>
+          <h1 id="pageTitle">Agent Dashboard</h1>
+          <div class="muted" id="welcomeLine"></div>
+        </div>
+      </div>
+      <div id="alert"></div>
+      <div id="view"></div>
+    </main>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script>
+    let state = { dash: null, election: null, gps: null };
+
+    document.getElementById('logoutBtn').addEventListener('click', (e) => {
+      e.preventDefault();
+      Auth.logout();
+    });
+
+    document.querySelectorAll('.nav-link').forEach((a) => {
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        document.querySelectorAll('.nav-link').forEach((x) => x.classList.remove('active'));
+        a.classList.add('active');
+        render(a.dataset.view);
+      });
+    });
+
+    async function init() {
+      const auth = await Auth.requireRole(['agent']);
+      if (!auth) return;
+      state.dash = await API.get('/agent/dashboard');
+      state.election = state.dash.election;
+      document.getElementById('welcomeLine').textContent = `Welcome, Agent ${auth.user.fullName}`;
+      render('dashboard');
+    }
+
+    function render(view) {
+      const titles = {
+        dashboard: 'Agent Dashboard',
+        profile: 'My Profile',
+        assignment: 'My Assignment',
+        location: 'Capture Location',
+        submit: 'Submit Result',
+        submissions: 'My Submissions',
+        corrections: 'Corrections',
+      };
+      document.getElementById('pageTitle').textContent = titles[view] || 'Agent';
+      const root = document.getElementById('view');
+      if (view === 'dashboard') return renderDashboard(root);
+      if (view === 'profile') return renderProfile(root);
+      if (view === 'assignment') return renderAssignment(root);
+      if (view === 'location') return renderLocation(root);
+      if (view === 'submit') return renderSubmit(root);
+      if (view === 'submissions') return renderSubmissions(root);
+      if (view === 'corrections') return renderCorrections(root);
+    }
+
+    function renderDashboard(root) {
+      const a = state.dash.assignment;
+      const s = state.dash.submission;
+      root.innerHTML = `
+        <div class="panel stack">
+          <div class="assignment-grid">
+            <div class="kv"><div class="k">Assigned State</div><div class="v">${a?.state?.name || '—'}</div></div>
+            <div class="kv"><div class="k">Assigned LGA</div><div class="v">${a?.lga?.name || '—'}</div></div>
+            <div class="kv"><div class="k">Assigned Ward</div><div class="v">${a?.ward?.name || '—'}</div></div>
+            <div class="kv"><div class="k">Polling Unit</div><div class="v">${a ? `${a.pollingUnit.name} (${a.pollingUnit.code})` : '—'}</div></div>
+          </div>
+          <div class="assignment-grid">
+            <div class="kv"><div class="k">Location Status</div><div class="v">${UI.locationBadge(s.locationStatus)}</div></div>
+            <div class="kv"><div class="k">Today's Submission</div><div class="v">${UI.statusBadge(s.status)}</div></div>
+            <div class="kv"><div class="k">Submission Time</div><div class="v">${UI.formatDate(s.submittedAt)}</div></div>
+            <div class="kv"><div class="k">Election</div><div class="v">${state.election?.title || 'None active'}</div></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderProfile(root) {
+      const u = state.dash.agent;
+      root.innerHTML = `
+        <div class="panel assignment-grid">
+          <div class="kv"><div class="k">Name</div><div class="v">${u.fullName}</div></div>
+          <div class="kv"><div class="k">Email</div><div class="v">${u.email}</div></div>
+          <div class="kv"><div class="k">Phone</div><div class="v">${u.phone || '—'}</div></div>
+          <div class="kv"><div class="k">Role</div><div class="v">Election Agent</div></div>
+        </div>
+      `;
+    }
+
+    function renderAssignment(root) {
+      const a = state.dash.assignment;
+      if (!a) {
+        root.innerHTML = '<div class="panel">No polling unit assigned. Contact your administrator.</div>';
+        return;
+      }
+      root.innerHTML = `
+        <div class="panel">
+          <div class="assignment-grid">
+            <div class="kv"><div class="k">Polling Unit</div><div class="v">${a.pollingUnit.name}</div></div>
+            <div class="kv"><div class="k">Code</div><div class="v">${a.pollingUnit.code}</div></div>
+            <div class="kv"><div class="k">Ward</div><div class="v">${a.ward?.name}</div></div>
+            <div class="kv"><div class="k">LGA</div><div class="v">${a.lga?.name}</div></div>
+            <div class="kv"><div class="k">State</div><div class="v">${a.state?.name}</div></div>
+            <div class="kv"><div class="k">PU Coordinates</div><div class="v">${a.latitude}, ${a.longitude}</div></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderLocation(root) {
+      root.innerHTML = `
+        <div class="panel stack">
+          <div class="alert info">Location is collected only for this authorized election check-in and compared with your assigned polling unit. Continuous tracking is not used.</div>
+          <div id="gpsResult" class="muted">No capture yet.</div>
+          <button class="btn btn-primary" id="captureBtn">Capture GPS</button>
+        </div>
+      `;
+      document.getElementById('captureBtn').onclick = async () => {
+        try {
+          const gps = await UI.captureGps();
+          state.gps = gps;
+          const res = await API.post('/agent/location/check-in', {
+            latitude: gps.latitude,
+            longitude: gps.longitude,
+            accuracy: gps.accuracy,
+          });
+          document.getElementById('gpsResult').innerHTML = `
+            ${UI.locationBadge(res.evaluation.status)}
+            Distance: ${res.evaluation.distanceFromPuMeters ?? '—'} m
+            · Accuracy: ${Math.round(gps.accuracy)} m
+            <div class="muted" style="margin-top:.4rem">${res.disclosure}</div>
+          `;
+          state.dash = await API.get('/agent/dashboard');
+        } catch (err) {
+          UI.showAlert(document.getElementById('alert'), err.message, 'error');
+        }
+      };
+    }
+
+    function renderSubmit(root) {
+      if (!state.election) {
+        root.innerHTML = '<div class="panel">No active election available for submission.</div>';
+        return;
+      }
+      const a = state.dash.assignment;
+      const candidates = (state.election.candidates || [])
+        .map((c) => `
+          <div class="form-row">
+            <label>${c.name} (${c.party})</label>
+            <input type="number" min="0" class="cand-vote" data-id="${c._id}" data-name="${c.name}" data-party="${c.party}" value="0" required />
+          </div>
+        `).join('');
+
+      root.innerHTML = `
+        <form id="resultForm" class="panel form-grid">
+          <div class="alert info">GPS is captured at submit time for verification against your polling unit. This is disclosed and event-based only.</div>
+          <div class="form-row"><label>Election</label><input value="${state.election.title}" disabled /></div>
+          <div class="form-row two">
+            <div class="form-row"><label>State</label><input value="${a?.state?.name || ''}" disabled /></div>
+            <div class="form-row"><label>LGA</label><input value="${a?.lga?.name || ''}" disabled /></div>
+          </div>
+          <div class="form-row two">
+            <div class="form-row"><label>Ward</label><input value="${a?.ward?.name || ''}" disabled /></div>
+            <div class="form-row"><label>Polling Unit</label><input value="${a ? a.pollingUnit.name : ''}" disabled /></div>
+          </div>
+          <div class="form-row two">
+            <div class="form-row"><label>Accredited Voters</label><input id="accreditedVoters" type="number" min="0" required /></div>
+            <div class="form-row"><label>Total Votes Cast</label><input id="totalVotesCast" type="number" min="0" required /></div>
+          </div>
+          <div class="form-row"><label>Rejected Votes</label><input id="rejectedVotes" type="number" min="0" value="0" required /></div>
+          <h3 style="font-family:var(--font-display);margin:.4rem 0 0">Candidates</h3>
+          ${candidates}
+          <div class="form-row"><label>Upload Result Sheet (JPEG/PNG/PDF)</label><input id="documents" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" multiple /></div>
+          <div id="gpsHint" class="muted">GPS will be requested on submit.</div>
+          <button class="btn btn-primary" type="submit">Submit Result</button>
+        </form>
+      `;
+
+      document.getElementById('resultForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const alertBox = document.getElementById('alert');
+        try {
+          let gps = state.gps;
+          try { gps = await UI.captureGps(); state.gps = gps; } catch (gpsErr) {
+            UI.showAlert(alertBox, `GPS warning: ${gpsErr.message}. You may still submit; location will be flagged as missing.`, 'info');
+          }
+
+          const fd = new FormData();
+          fd.append('electionId', state.election._id);
+          fd.append('accreditedVoters', document.getElementById('accreditedVoters').value);
+          fd.append('totalVotesCast', document.getElementById('totalVotesCast').value);
+          fd.append('rejectedVotes', document.getElementById('rejectedVotes').value);
+          const votes = [...document.querySelectorAll('.cand-vote')].map((input) => ({
+            candidateId: input.dataset.id,
+            candidateName: input.dataset.name,
+            party: input.dataset.party,
+            votes: Number(input.value || 0),
+          }));
+          fd.append('candidateVotes', JSON.stringify(votes));
+          if (gps) {
+            fd.append('latitude', gps.latitude);
+            fd.append('longitude', gps.longitude);
+            fd.append('gpsAccuracy', gps.accuracy);
+          }
+          [...(document.getElementById('documents').files || [])].forEach((f) => fd.append('documents', f));
+
+          const res = await API.request('/agent/results', { method: 'POST', body: fd });
+          UI.showAlert(alertBox, `Result submitted (${res.result.status}). Location: ${res.result.locationStatus}`, 'success');
+          state.dash = await API.get('/agent/dashboard');
+          render('dashboard');
+          document.querySelectorAll('.nav-link').forEach((x) => x.classList.remove('active'));
+          document.querySelector('[data-view="dashboard"]').classList.add('active');
+        } catch (err) {
+          UI.showAlert(alertBox, err.message, 'error');
+        }
+      };
+    }
+
+    async function renderSubmissions(root) {
+      const { results } = await API.get('/agent/submissions');
+      root.innerHTML = `
+        <div class="panel table-wrap">
+          <table>
+            <thead><tr><th>Election</th><th>PU</th><th>Status</th><th>Location</th><th>Submitted</th><th>Version</th></tr></thead>
+            <tbody>
+              ${results.map((r) => `
+                <tr>
+                  <td>${r.election?.title || ''}</td>
+                  <td>${r.pollingUnit?.code || ''}</td>
+                  <td>${UI.statusBadge(r.status)}</td>
+                  <td>${UI.locationBadge(r.locationStatus)}</td>
+                  <td>${UI.formatDate(r.submittedAt)}</td>
+                  <td>v${r.version}</td>
+                </tr>
+              `).join('') || '<tr><td colspan="6">No submissions yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    async function renderCorrections(root) {
+      const { results } = await API.get('/agent/corrections');
+      if (!results.length) {
+        root.innerHTML = '<div class="panel">No corrections requested.</div>';
+        return;
+      }
+      root.innerHTML = `
+        <div class="stack">
+          ${results.map((r) => `
+            <div class="panel">
+              <strong>${r.election?.title}</strong> · ${r.pollingUnit?.name}
+              <div style="margin:.5rem 0">${UI.statusBadge(r.status)}</div>
+              <p class="muted">${r.correctionNote || 'Correction requested by supervisor.'}</p>
+              <button class="btn btn-secondary btn-sm go-submit">Resubmit corrected result</button>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      root.querySelectorAll('.go-submit').forEach((btn) => {
+        btn.onclick = () => {
+          document.querySelector('[data-view="submit"]').click();
+        };
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>
