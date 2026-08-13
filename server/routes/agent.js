@@ -15,6 +15,22 @@ const { writeAudit } = require('../services/audit');
 const router = express.Router();
 router.use(authenticate, requireRoles('agent'));
 
+// A self-registered agent can log in but cannot perform any action until an
+// admin approves their registration.
+function requireApprovedAgent(req, res, next) {
+  if (req.user.approvalStatus !== 'approved') {
+    return res.status(403).json({
+      error:
+        req.user.approvalStatus === 'rejected'
+          ? 'Your agent registration was rejected. Please contact the administrator.'
+          : 'Your agent registration is pending admin approval.',
+      approvalStatus: req.user.approvalStatus,
+    });
+  }
+  return next();
+}
+router.use(requireApprovedAgent);
+
 async function getGpsMaxDistance() {
   const setting = await Settings.findOne({ key: 'gpsMaxDistanceMeters' });
   return setting?.value ?? Number(process.env.GPS_MAX_DISTANCE_METERS || 500);

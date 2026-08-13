@@ -12,6 +12,7 @@
       <a class="brand" href="/viewer/">Ballot<span style="color:var(--gold-soft)">Watch</span></a>
       <nav>
         <a href="#" class="nav-link active" data-view="dashboard">Dashboard</a>
+        <a href="#" class="nav-link" data-view="monitor">Live Monitor</a>
         <a href="#" class="nav-link" data-view="results">Approved Results</a>
         <a href="#" class="nav-link" data-view="stats">Statistics</a>
         <a href="#" class="nav-link" data-view="map">Map</a>
@@ -55,18 +56,187 @@
     function render(view) {
       const titles = {
         dashboard: 'Observer Dashboard',
+        monitor: 'Live Results Monitor',
         results: 'Approved Results',
         stats: 'Statistics',
         map: 'Results Map',
         reports: 'Reports',
       };
       document.getElementById('pageTitle').textContent = titles[view];
+      // Stop live polling when navigating away from the monitor.
+      if (view !== 'monitor' && monitor.timer) { clearInterval(monitor.timer); monitor.timer = null; }
       const root = document.getElementById('view');
       if (view === 'dashboard') return renderDash(root);
+      if (view === 'monitor') return renderMonitor(root);
       if (view === 'results') return renderResults(root);
       if (view === 'stats') return renderStats(root);
       if (view === 'map') return renderMap(root);
       if (view === 'reports') return renderReports(root);
+    }
+
+    const monitor = {
+      level: 'national', stateId: null, lgaId: null, wardId: null,
+      stateName: '', lgaName: '', wardName: '', live: true, timer: null, lastData: null,
+    };
+
+    function candidateColumns() {
+      return (dash.election?.candidates || []).map((c) => ({
+        id: String(c._id),
+        label: c.abbreviation || c.party || c.name,
+        name: c.name,
+      }));
+    }
+
+    function votesByCandidate(list) {
+      const map = {};
+      (list || []).forEach((cv) => { map[String(cv.candidateId)] = cv.votes; });
+      return map;
+    }
+
+    function normalizeRows(data) {
+      if (data.level === 'national') {
+        return data.states.map((s) => ({ id: s.state.id, label: s.state.name, votes: votesByCandidate(s.candidates), total: s.totalVotesCast, count: s.approvedCount, drill: 'state' }));
+      }
+      if (data.level === 'state') {
+        return data.lgas.map((l) => ({ id: l.lga.id, label: l.lga.name, votes: votesByCandidate(l.candidates), total: l.totalVotesCast, count: l.approvedCount, drill: 'lga' }));
+      }
+      if (data.level === 'lga') {
+        return data.wards.map((w) => ({ id: w.ward.id, label: w.ward.name, votes: votesByCandidate(w.candidates), total: w.totalVotesCast, count: w.approvedCount, drill: 'ward' }));
+      }
+      // ward level -> polling units (leaf, not drillable)
+      return data.pollingUnits.map((p) => ({ id: p.pollingUnit.id, label: `${p.pollingUnit.code}`, sub: p.pollingUnit.name, votes: votesByCandidate(p.candidateVotes), total: p.totalVotesCast, count: p.status === 'approved' ? 1 : 0, status: p.status, drill: null }));
+    }
+
+    function scopeParams() {
+      const p = new URLSearchParams();
+      if (monitor.wardId) p.set('wardId', monitor.wardId);
+      else if (monitor.lgaId) p.set('lgaId', monitor.lgaId);
+      else if (monitor.stateId) p.set('stateId', monitor.stateId);
+      return p.toString();
+    }
+
+    async function renderMonitor(root) {
+      if (!dash.election) {
+        root.innerHTML = '<div class="panel">No active election to monitor.</div>';
+        return;
+      }
+      root.innerHTML = `
+        <div class="panel monitor-controls no-print">
+          <div class="monitor-bar">
+            <div id="breadcrumb" class="breadcrumb"></div>
+            <div class="monitor-actions">
+              <span id="lastUpdated" class="muted"></span>
+              <label class="live-toggle"><input type="checkbox" id="liveChk" ${monitor.live ? 'checked' : ''}/> Live</label>
+              <button class="btn btn-secondary btn-sm" id="refreshBtn">Refresh</button>
+              <button class="btn btn-primary btn-sm" id="printBtn">Print</button>
+            </div>
+          </div>
+        </div>
+        <div id="monitorPrintArea">
+          <div class="print-only print-header"></div>
+          <div id="monitorTable"></div>
+        </div>
+      `;
+      document.getElementById('liveChk').onchange = (e) => {
+        monitor.live = e.target.checked;
+        setupTimer(root);
+      };
+      document.getElementById('refreshBtn').onclick = () => loadMonitor(root);
+      document.getElementById('printBtn').onclick = () => window.print();
+      await loadMonitor(root);
+      setupTimer(root);
+    }
+
+    function setupTimer(root) {
+      if (monitor.timer) { clearInterval(monitor.timer); monitor.timer = null; }
+      if (monitor.live) {
+        monitor.timer = setInterval(() => loadMonitor(root, true), 15000);
+      }
+    }
+
+    function breadcrumbHtml() {
+      const parts = [`<a href="#" data-level="national">National</a>`];
+      if (monitor.stateId) parts.push(`<a href="#" data-level="state">${monitor.stateName}</a>`);
+      if (monitor.lgaId) parts.push(`<a href="#" data-level="lga">${monitor.lgaName}</a>`);
+      if (monitor.wardId) parts.push(`<span>${monitor.wardName}</span>`);
+      return parts.join(' <span class="sep">›</span> ');
+    }
+
+    async function loadMonitor(root, silent) {
+      const cols = candidateColumns();
+      const tableEl = document.getElementById('monitorTable');
+      if (!tableEl) return;
+      if (!silent) tableEl.innerHTML = '<p class="muted">Loading…</p>';
+      let data;
+      try {
+        data = await API.get(`/viewer/collation/${dash.election._id}?${scopeParams()}`);
+      } catch (err) {
+        tableEl.innerHTML = `<div class="alert error">${err.message}</div>`;
+        return;
+      }
+      monitor.lastData = data;
+      const rows = normalizeRows(data);
+      const t = data.total;
+      const levelLabel = { national: 'State', state: 'LGA', lga: 'Ward', ward: 'Polling Unit' }[data.level];
+
+      document.getElementById('breadcrumb').innerHTML = breadcrumbHtml();
+      document.getElementById('lastUpdated').textContent = `Updated ${new Date().toLocaleTimeString()}`;
+      const header = document.querySelector('.print-header');
+      if (header) header.innerHTML = `<h2>${dash.election.title} — Live Collation</h2><div>${breadcrumbHtml().replace(/<[^>]+>/g, ' ').replace(/\s+/g,' ').trim()}</div><div>Printed ${new Date().toLocaleString()}</div>`;
+
+      tableEl.innerHTML = `
+        <div class="panel table-wrap">
+          <table class="monitor-table">
+            <thead>
+              <tr>
+                <th>${levelLabel}</th>
+                ${cols.map((c) => `<th title="${c.name}">${c.label}</th>`).join('')}
+                <th>Total Cast</th>
+                <th>PUs</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="total-row">
+                <td><strong>TOTAL (${data.level})</strong></td>
+                ${cols.map((c) => `<td><strong>${(votesByCandidate(t.candidates)[c.id] || 0).toLocaleString()}</strong></td>`).join('')}
+                <td><strong>${t.totalVotesCast.toLocaleString()}</strong></td>
+                <td><strong>${t.approvedCount}</strong></td>
+              </tr>
+              ${rows.map((r) => `
+                <tr class="${r.drill ? 'drill' : ''}" ${r.drill ? `data-drill="${r.drill}" data-id="${r.id}" data-label="${r.label.replace(/"/g,'')}"` : ''}>
+                  <td>${r.label}${r.sub ? `<div class="muted">${r.sub}</div>` : ''}${r.status ? ` ${UI.statusBadge(r.status)}` : ''}</td>
+                  ${cols.map((c) => `<td>${(r.votes[c.id] || 0).toLocaleString()}</td>`).join('')}
+                  <td>${(r.total || 0).toLocaleString()}</td>
+                  <td>${r.count}</td>
+                </tr>
+              `).join('') || `<tr><td colspan="${cols.length + 3}">No data at this level.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      `;
+
+      tableEl.querySelectorAll('tr.drill').forEach((tr) => {
+        tr.onclick = () => {
+          const drill = tr.dataset.drill;
+          const id = tr.dataset.id;
+          const label = tr.dataset.label;
+          if (drill === 'state') { monitor.stateId = id; monitor.stateName = label; monitor.lgaId = null; monitor.wardId = null; }
+          if (drill === 'lga') { monitor.lgaId = id; monitor.lgaName = label; monitor.wardId = null; }
+          if (drill === 'ward') { monitor.wardId = id; monitor.wardName = label; }
+          loadMonitor(root);
+        };
+      });
+
+      document.querySelectorAll('#breadcrumb a').forEach((a) => {
+        a.onclick = (e) => {
+          e.preventDefault();
+          const lvl = a.dataset.level;
+          if (lvl === 'national') { monitor.stateId = monitor.lgaId = monitor.wardId = null; }
+          if (lvl === 'state') { monitor.lgaId = monitor.wardId = null; }
+          if (lvl === 'lga') { monitor.wardId = null; }
+          loadMonitor(root);
+        };
+      });
     }
 
     function renderDash(root) {

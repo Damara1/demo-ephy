@@ -41,6 +41,7 @@ router.get('/dashboard', async (_req, res) => {
     resultsPending,
     resultsRejected,
     locationAlerts,
+    pendingRegistrations,
     elections,
   ] = await Promise.all([
     State.countDocuments({ isActive: true }),
@@ -55,6 +56,7 @@ router.get('/dashboard', async (_req, res) => {
     Result.countDocuments({ isLatest: true, status: 'pending' }),
     Result.countDocuments({ isLatest: true, status: 'rejected' }),
     Result.countDocuments({ isLatest: true, locationStatus: 'flagged' }),
+    User.countDocuments({ role: 'agent', approvalStatus: 'pending' }),
     Election.find().sort({ createdAt: -1 }).limit(10),
   ]);
 
@@ -72,6 +74,7 @@ router.get('/dashboard', async (_req, res) => {
       resultsPending,
       resultsRejected,
       locationAlerts,
+      pendingRegistrations,
     },
     elections,
   });
@@ -214,6 +217,85 @@ router.put('/users/:id', async (req, res) => {
     req,
   });
   res.json({ user: user.toSafeJSON() });
+});
+
+// ---- Agent registration approvals ----
+router.get('/agent-registrations', async (req, res) => {
+  const status = req.query.status || 'pending';
+  const filter = { role: 'agent' };
+  if (status !== 'all') filter.approvalStatus = status;
+
+  const agents = await User.find(filter)
+    .populate({
+      path: 'assignedPollingUnit',
+      select: 'name code',
+      populate: [
+        { path: 'ward', select: 'name code' },
+        { path: 'lga', select: 'name code' },
+        { path: 'state', select: 'name code' },
+      ],
+    })
+    .sort({ createdAt: -1 })
+    .limit(500);
+
+  res.json({ agents: agents.map((a) => ({ ...a.toSafeJSON(), assignedPollingUnit: a.assignedPollingUnit })) });
+});
+
+router.post('/agent-registrations/:id/approve', async (req, res) => {
+  const agent = await User.findOne({ _id: req.params.id, role: 'agent' });
+  if (!agent) return res.status(404).json({ error: 'Agent not found' });
+
+  agent.approvalStatus = 'approved';
+  agent.isActive = true;
+  agent.approvedBy = req.user._id;
+  agent.approvedAt = new Date();
+  agent.rejectionReason = undefined;
+  await agent.save();
+
+  await Notification.create({
+    user: agent._id,
+    title: 'Registration approved',
+    message: 'Your agent registration has been approved. You can now submit results.',
+    type: 'success',
+  });
+
+  await writeAudit({
+    actor: req.user,
+    action: 'agent_registration_approved',
+    entityType: 'User',
+    entityId: agent._id,
+    details: { email: agent.email },
+    req,
+  });
+
+  res.json({ agent: agent.toSafeJSON() });
+});
+
+router.post('/agent-registrations/:id/reject', async (req, res) => {
+  const agent = await User.findOne({ _id: req.params.id, role: 'agent' });
+  if (!agent) return res.status(404).json({ error: 'Agent not found' });
+
+  agent.approvalStatus = 'rejected';
+  agent.rejectionReason = req.body.reason || 'Registration rejected by administrator';
+  await agent.save();
+
+  await Notification.create({
+    user: agent._id,
+    title: 'Registration rejected',
+    message: agent.rejectionReason,
+    type: 'correction',
+  });
+
+  await writeAudit({
+    actor: req.user,
+    action: 'agent_registration_rejected',
+    entityType: 'User',
+    entityId: agent._id,
+    details: { email: agent.email, reason: agent.rejectionReason },
+    req,
+  });
+
+  res.json({ agent: agent.toSafeJSON() });
 });
 
 router.get('/results', async (req, res) => {
