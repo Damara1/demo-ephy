@@ -15,6 +15,7 @@
         <a href="#" class="nav-link" data-view="elections">Elections</a>
         <a href="#" class="nav-link" data-view="geography">Geography</a>
         <a href="#" class="nav-link" data-view="users">Users & Agents</a>
+        <a href="#" class="nav-link" data-view="registrations">Agent Registrations</a>
         <a href="#" class="nav-link" data-view="results">Results</a>
         <a href="#" class="nav-link" data-view="alerts">Location Alerts</a>
         <a href="#" class="nav-link" data-view="collation">Collation</a>
@@ -62,6 +63,7 @@
         elections: 'Manage Elections',
         geography: 'Geographic Structure',
         users: 'Users, Agents & Supervisors',
+        registrations: 'Agent Registrations',
         results: 'All Submitted Results',
         alerts: 'Location Monitoring',
         collation: 'Automatic Collation',
@@ -75,6 +77,7 @@
         elections: renderElections,
         geography: renderGeography,
         users: renderUsers,
+        registrations: renderRegistrations,
         results: renderResults,
         alerts: renderAlerts,
         collation: renderCollation,
@@ -93,6 +96,7 @@
           <div class="stat"><div class="label">Wards</div><div class="value">${c.wards}</div></div>
           <div class="stat"><div class="label">Polling Units</div><div class="value">${c.pollingUnits}</div></div>
           <div class="stat"><div class="label">Agents</div><div class="value">${c.agents}</div></div>
+          <div class="stat"><div class="label">Pending Registrations</div><div class="value">${c.pendingRegistrations ?? 0}</div></div>
           <div class="stat"><div class="label">Supervisors</div><div class="value">${c.supervisors}</div></div>
           <div class="stat"><div class="label">Results Submitted</div><div class="value">${c.resultsSubmitted}</div></div>
           <div class="stat"><div class="label">Results Approved</div><div class="value">${c.resultsApproved}</div></div>
@@ -394,6 +398,75 @@
           UI.showAlert(document.getElementById('alert'), err.message, 'error');
         }
       };
+    }
+
+    async function renderRegistrations(root) {
+      let status = 'pending';
+      async function load() {
+        const { agents } = await API.get(`/admin/agent-registrations?status=${status}`);
+        const fmtDob = (d) => d ? new Date(d).toLocaleDateString() : '—';
+        const puLine = (pu) => pu
+          ? `${pu.code}<div class="muted">${pu.ward?.name || ''} · ${pu.lga?.name || ''} · ${pu.state?.name || ''}</div>`
+          : '—';
+        root.innerHTML = `
+          <div class="stack">
+            <div class="panel">
+              <div class="tabs" id="regTabs">
+                <button type="button" class="${status==='pending'?'active':''}" data-status="pending">Pending</button>
+                <button type="button" class="${status==='approved'?'active':''}" data-status="approved">Approved</button>
+                <button type="button" class="${status==='rejected'?'active':''}" data-status="rejected">Rejected</button>
+                <button type="button" class="${status==='all'?'active':''}" data-status="all">All</button>
+              </div>
+            </div>
+            <div class="panel table-wrap">
+              <table>
+                <thead><tr><th>Name</th><th>Contact</th><th>NIN</th><th>Bio</th><th>Polling Unit</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  ${agents.map((a) => `
+                    <tr data-id="${a.id}">
+                      <td>${a.fullName}</td>
+                      <td>${a.email}<div class="muted">${a.phone || ''}</div></td>
+                      <td>${a.nin || '—'} ${a.ninVerified ? '✅' : '<span class="muted">(format only)</span>'}</td>
+                      <td>${a.gender || '—'}<div class="muted">DOB: ${fmtDob(a.dateOfBirth)}</div><div class="muted">${a.address || ''}</div></td>
+                      <td>${puLine(a.assignedPollingUnit)}</td>
+                      <td>${UI.statusBadge(a.approvalStatus)}</td>
+                      <td class="actions">
+                        ${a.approvalStatus === 'pending' ? `
+                          <button class="btn btn-primary btn-sm" data-act="approve">Approve</button>
+                          <button class="btn btn-danger btn-sm" data-act="reject">Reject</button>
+                        ` : '—'}
+                      </td>
+                    </tr>
+                  `).join('') || `<tr><td colspan="7">No ${status} registrations.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        root.querySelectorAll('#regTabs button').forEach((btn) => {
+          btn.onclick = () => { status = btn.dataset.status; load(); };
+        });
+        root.querySelectorAll('button[data-act]').forEach((btn) => {
+          btn.onclick = async () => {
+            const id = btn.closest('tr').dataset.id;
+            const act = btn.dataset.act;
+            try {
+              if (act === 'reject') {
+                const reason = prompt('Reason for rejection') || '';
+                await API.post(`/admin/agent-registrations/${id}/reject`, { reason });
+              } else {
+                await API.post(`/admin/agent-registrations/${id}/approve`, {});
+              }
+              UI.showAlert(document.getElementById('alert'), `Registration ${act}d`, 'success');
+              dash = await API.get('/admin/dashboard');
+              load();
+            } catch (err) {
+              UI.showAlert(document.getElementById('alert'), err.message, 'error');
+            }
+          };
+        });
+      }
+      await load();
     }
 
     async function renderResults(root) {

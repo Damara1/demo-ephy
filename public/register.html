@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Registration — BallotWatch</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="/">Ballot<span>Watch</span></a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/about.html">About</a>
+        <a class="btn btn-primary btn-sm" href="/login.html">Login</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="login-shell">
+    <div class="panel login-panel" style="max-width:640px">
+      <h1>Agent registration</h1>
+      <p class="hint">Register as an election agent. Each agent may register only once (one NIN per agent). Your account will be reviewed and approved by an administrator before you can submit results.</p>
+      <div id="alert"></div>
+      <div id="successBox" class="hidden"></div>
+      <form id="regForm" class="form-grid">
+        <div class="form-row two">
+          <div class="form-row"><label>Full name</label><input name="fullName" required /></div>
+          <div class="form-row"><label>Email</label><input name="email" type="email" required /></div>
+        </div>
+        <div class="form-row two">
+          <div class="form-row"><label>Phone</label><input name="phone" required placeholder="080..." /></div>
+          <div class="form-row"><label>Password</label><input name="password" type="password" minlength="8" required /></div>
+        </div>
+        <div class="form-row two">
+          <div class="form-row"><label>National Identification Number (NIN)</label><input name="nin" required inputmode="numeric" maxlength="11" placeholder="11 digits" /></div>
+          <div class="form-row"><label>Date of birth</label><input name="dateOfBirth" type="date" required /></div>
+        </div>
+        <div class="form-row two">
+          <div class="form-row">
+            <label>Gender</label>
+            <select name="gender" required>
+              <option value="">Select…</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div class="form-row"><label>Residential address</label><input name="address" required /></div>
+        </div>
+
+        <h3 style="font-family:var(--font-display);margin:.4rem 0 0">Polling unit assignment</h3>
+        <div class="form-row two">
+          <div class="form-row">
+            <label>State</label>
+            <select id="stateSel" name="stateId" required><option value="">Loading…</option></select>
+          </div>
+          <div class="form-row">
+            <label>LGA</label>
+            <select id="lgaSel" name="lgaId" required disabled><option value="">Select state first</option></select>
+          </div>
+        </div>
+        <div class="form-row two">
+          <div class="form-row">
+            <label>Ward</label>
+            <select id="wardSel" name="wardId" required disabled><option value="">Select LGA first</option></select>
+          </div>
+          <div class="form-row">
+            <label>Polling unit</label>
+            <select id="puSel" name="pollingUnitId" required disabled><option value="">Select ward first</option></select>
+          </div>
+        </div>
+
+        <button class="btn btn-primary" type="submit">Submit registration</button>
+      </form>
+      <p class="muted" style="margin-top:1.2rem;font-size:0.9rem">
+        Already registered? <a href="/login.html">Log in</a>
+      </p>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script>
+    const stateSel = document.getElementById('stateSel');
+    const lgaSel = document.getElementById('lgaSel');
+    const wardSel = document.getElementById('wardSel');
+    const puSel = document.getElementById('puSel');
+    const alertBox = document.getElementById('alert');
+
+    function fill(sel, items, label) {
+      sel.innerHTML = `<option value="">${label}</option>` +
+        items.map((i) => `<option value="${i._id}">${i.name}${i.code ? ` (${i.code})` : ''}</option>`).join('');
+      sel.disabled = false;
+    }
+    function reset(sel, label) {
+      sel.innerHTML = `<option value="">${label}</option>`;
+      sel.disabled = true;
+    }
+
+    async function loadStates() {
+      try {
+        const { states } = await API.get('/register/geo/states');
+        fill(stateSel, states, 'Select state…');
+      } catch (err) {
+        UI.showAlert(alertBox, 'Could not load states: ' + err.message, 'error');
+      }
+    }
+
+    stateSel.onchange = async () => {
+      reset(lgaSel, 'Loading…'); reset(wardSel, 'Select LGA first'); reset(puSel, 'Select ward first');
+      if (!stateSel.value) return reset(lgaSel, 'Select state first');
+      const { lgas } = await API.get(`/register/geo/states/${stateSel.value}/lgas`);
+      fill(lgaSel, lgas, 'Select LGA…');
+    };
+    lgaSel.onchange = async () => {
+      reset(wardSel, 'Loading…'); reset(puSel, 'Select ward first');
+      if (!lgaSel.value) return reset(wardSel, 'Select LGA first');
+      const { wards } = await API.get(`/register/geo/lgas/${lgaSel.value}/wards`);
+      fill(wardSel, wards, 'Select ward…');
+    };
+    wardSel.onchange = async () => {
+      reset(puSel, 'Loading…');
+      if (!wardSel.value) return reset(puSel, 'Select ward first');
+      const { pollingUnits } = await API.get(`/register/geo/wards/${wardSel.value}/polling-units`);
+      fill(puSel, pollingUnits, 'Select polling unit…');
+    };
+
+    document.getElementById('regForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(e.target).entries());
+      try {
+        const res = await API.post('/register/agent', {
+          fullName: fd.fullName,
+          email: fd.email,
+          phone: fd.phone,
+          password: fd.password,
+          nin: fd.nin,
+          dateOfBirth: fd.dateOfBirth,
+          gender: fd.gender,
+          address: fd.address,
+          pollingUnitId: fd.pollingUnitId,
+        });
+        e.target.classList.add('hidden');
+        alertBox.innerHTML = '';
+        const box = document.getElementById('successBox');
+        box.classList.remove('hidden');
+        box.innerHTML = `
+          <div class="alert success">
+            <strong>Registration submitted.</strong>
+            <p style="margin:.4rem 0 0">${res.message}</p>
+            <p class="muted" style="margin:.4rem 0 0">NIN status: ${res.ninVerified ? 'verified' : 'format validated'}.</p>
+            <a class="btn btn-primary btn-sm" href="/login.html" style="margin-top:.6rem">Go to login</a>
+          </div>`;
+      } catch (err) {
+        UI.showAlert(alertBox, err.message, 'error');
+      }
+    };
+
+    loadStates();
+  </script>
+</body>
+</html>

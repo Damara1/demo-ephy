@@ -36,6 +36,8 @@
   <script src="/js/app.js"></script>
   <script>
     let state = { dash: null, election: null, gps: null };
+    let gated = false;
+    let gatedUser = null;
 
     document.getElementById('logoutBtn').addEventListener('click', (e) => {
       e.preventDefault();
@@ -54,13 +56,58 @@
     async function init() {
       const auth = await Auth.requireRole(['agent']);
       if (!auth) return;
+      document.getElementById('welcomeLine').textContent = `Welcome, Agent ${auth.user.fullName}`;
+      if (auth.user.approvalStatus !== 'approved') {
+        gated = true;
+        gatedUser = auth.user;
+        renderPendingApproval(document.getElementById('view'));
+        return;
+      }
       state.dash = await API.get('/agent/dashboard');
       state.election = state.dash.election;
-      document.getElementById('welcomeLine').textContent = `Welcome, Agent ${auth.user.fullName}`;
       render('dashboard');
     }
 
+    function renderPendingApproval(root) {
+      const rejected = gatedUser?.approvalStatus === 'rejected';
+      document.getElementById('pageTitle').textContent = 'Registration status';
+      document.querySelectorAll('.nav-link').forEach((x) => {
+        x.classList.remove('active');
+        x.style.opacity = '0.5';
+        x.style.pointerEvents = 'none';
+      });
+      root.innerHTML = `
+        <div class="panel stack">
+          <div class="alert ${rejected ? 'error' : 'info'}">
+            <strong>${rejected ? 'Your registration was rejected' : 'Your registration is pending approval'}</strong>
+            <p style="margin:.5rem 0 0">
+              ${rejected
+                ? (gatedUser?.rejectionReason || 'Please contact the administrator for details.')
+                : 'An administrator must approve your agent account before you can capture location, submit results, or access any agent features.'}
+            </p>
+          </div>
+          <div class="assignment-grid">
+            <div class="kv"><div class="k">Name</div><div class="v">${gatedUser?.fullName || ''}</div></div>
+            <div class="kv"><div class="k">Email</div><div class="v">${gatedUser?.email || ''}</div></div>
+            <div class="kv"><div class="k">NIN</div><div class="v">${gatedUser?.nin || '—'} ${gatedUser?.ninVerified ? '✅' : ''}</div></div>
+            <div class="kv"><div class="k">Status</div><div class="v">${UI.statusBadge(gatedUser?.approvalStatus)}</div></div>
+          </div>
+          <button class="btn btn-secondary" id="refreshStatus">Refresh status</button>
+        </div>
+      `;
+      document.getElementById('refreshStatus').onclick = async () => {
+        const me = await Auth.me();
+        if (me?.user?.approvalStatus === 'approved') {
+          window.location.reload();
+        } else {
+          gatedUser = me?.user || gatedUser;
+          renderPendingApproval(root);
+        }
+      };
+    }
+
     function render(view) {
+      if (gated) return renderPendingApproval(document.getElementById('view'));
       const titles = {
         dashboard: 'Agent Dashboard',
         profile: 'My Profile',

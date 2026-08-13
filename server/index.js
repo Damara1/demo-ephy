@@ -12,6 +12,7 @@ const { connectDB } = require('./config/db');
 const { seedIfEmpty } = require('./seed');
 
 const authRoutes = require('./routes/auth');
+const registrationRoutes = require('./routes/registration');
 const geographyRoutes = require('./routes/geography');
 const adminRoutes = require('./routes/admin');
 const supervisorRoutes = require('./routes/supervisor');
@@ -59,6 +60,7 @@ app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 app.use(express.static(path.join(__dirname, '../public')));
 
 app.use('/api/auth', authRoutes);
+app.use('/api/register', registrationRoutes);
 app.use('/api/geo', geographyRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/supervisor', supervisorRoutes);
